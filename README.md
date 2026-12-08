@@ -1,6 +1,6 @@
 # MCP Bouncer
 
-![tests](https://github.com/divya-run/mcp-bouncer/actions/workflows/tests.yml/badge.svg)
+[![tests](https://github.com/divya-run/mcp-bouncer-public/actions/workflows/tests.yml/badge.svg)](https://github.com/divya-run/mcp-bouncer-public/actions/workflows/tests.yml)
 
 **A zero-trust security proxy for AI agents that use MCP tools.** Every tool call an agent makes passes through the Bouncer, which checks who the agent is, whether its role allows that tool, and whether the call looks like the result of a prompt injection, before anything reaches a real server.
 
