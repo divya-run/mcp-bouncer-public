@@ -1,0 +1,107 @@
+version: "3.9"
+
+services:
+
+  # ── MCP Tool Servers ──────────────────────────────────────────
+  admin-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    command: python mcp_servers/admin_server.py
+    ports:
+      - "9001:9001"
+    env_file: .env
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  dev-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    command: python mcp_servers/dev_server.py
+    ports:
+      - "9002:9002"
+    env_file: .env
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  email-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    command: python mcp_servers/email_server.py
+    ports:
+      - "9003:9003"
+    env_file: .env
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  context-store:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    command: python mcp_servers/context_store.py
+    ports:
+      - "9004:9004"
+    env_file: .env
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  # ── Bouncer Control Plane ─────────────────────────────────────
+  bouncer:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    command: python -m bouncer.main
+    ports:
+      - "8765:8765"
+    env_file: .env
+    environment:
+      - ADMIN_SERVER_PORT=9001
+      - DEV_SERVER_PORT=9002
+      - EMAIL_SERVER_PORT=9003
+      - CONTEXT_STORE_PORT=9004
+      - BOUNCER_PORT=8765
+    depends_on:
+      - admin-server
+      - dev-server
+      - email-server
+      - context-store
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  # ── Envoy Edge Proxy ──────────────────────────────────────────
+  envoy:
+    build:
+      context: ./envoy
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+      - "9901:9901"
+    depends_on:
+      - bouncer
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+  # ── React Dashboard ───────────────────────────────────────────
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile.dashboard
+    ports:
+      - "3000:80"
+    depends_on:
+      - bouncer
+    networks:
+      - mcp-net
+    restart: unless-stopped
+
+networks:
+  mcp-net:
+    driver: bridge

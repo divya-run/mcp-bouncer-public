@@ -1,0 +1,104 @@
+# Envoy edge proxy config for MCP Bouncer
+# Listens on :8080 — validates JWTs against Auth0 JWKS — forwards to Bouncer on :8765
+#
+# Replace AUTH0_DOMAIN and AUTH0_AUDIENCE if yours differ.
+# Default values below match the demo:
+#   AUTH0_DOMAIN   = dev-7n4as8vr57aedowz.us.auth0.com
+#   AUTH0_AUDIENCE = https://mcp-bouncer.api
+
+static_resources:
+  listeners:
+  - name: listener_0
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 8080 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: ingress_http
+          codec_type: AUTO
+          route_config:
+            name: local_route
+            virtual_hosts:
+            - name: backend
+              domains: ["*"]
+              routes:
+              # Health endpoints don't require JWT
+              - match: { prefix: "/health" }
+                route: { cluster: bouncer_cluster }
+              - match: { prefix: "/metrics" }
+                route: { cluster: bouncer_cluster }
+              # Tool registration: no JWT required (rogue servers can attempt)
+              - match: { prefix: "/register_tool" }
+                route: { cluster: bouncer_cluster }
+              # Everything else: JWT required (enforced by filter)
+              - match: { prefix: "/" }
+                route: { cluster: bouncer_cluster }
+          http_filters:
+          - name: envoy.filters.http.jwt_authn
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+              providers:
+                auth0_provider:
+                  issuer: https://dev-7n4as8vr57aedowz.us.auth0.com/
+                  audiences:
+                  - https://mcp-bouncer.api
+                  remote_jwks:
+                    http_uri:
+                      uri: https://dev-7n4as8vr57aedowz.us.auth0.com/.well-known/jwks.json
+                      cluster: jwks_cluster
+                      timeout: 5s
+                    cache_duration: 600s
+                  forward: true
+                  forward_payload_header: x-jwt-payload
+              rules:
+              # No JWT for these
+              - match: { prefix: "/health" }
+              - match: { prefix: "/metrics" }
+              - match: { prefix: "/register_tool" }
+              # Everything else requires Auth0 JWT
+              - match: { prefix: "/" }
+                requires: { provider_name: auth0_provider }
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+  # Backend: Bouncer control plane
+  - name: bouncer_cluster
+    type: STRICT_DNS
+    connect_timeout: 5s
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: bouncer_cluster
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: { address: bouncer, port_value: 8765 }
+
+  # JWKS endpoint (Auth0)
+  - name: jwks_cluster
+    type: LOGICAL_DNS
+    connect_timeout: 5s
+    lb_policy: ROUND_ROBIN
+    dns_lookup_family: V4_ONLY
+    load_assignment:
+      cluster_name: jwks_cluster
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: dev-7n4as8vr57aedowz.us.auth0.com
+                port_value: 443
+    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+        sni: dev-7n4as8vr57aedowz.us.auth0.com
+
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
